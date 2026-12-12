@@ -41,7 +41,10 @@ namespace SCProphunt.Types
         public string prop_ui_rotation_control_hint { get; set; } = "Press L-ALT (Or Noclip Key) to Lock/Unlock Rotation";
         public string prop_ui_rotation_locked { get; set; } = "Rotation Locked!";
         public string prop_ui_rotation_unlocked { get; set; } = "Rotation Unlocked!";
-        public string prop_ui_taunt_hint { get; set; } = "Press G (Or Switch to Flashbang) to Taunt";
+        public string prop_ui_taunt_hint { get; set; } = "Switch to Flashbang to Taunt";
         public string prop_ui_taunt_ready { get; set; } = "Ready!";
+        public string prop_ui_freecam_hint { get; set; } = "Switch to HE Grenade to Toggle Free Cam";
+        public string prop_ui_freecam_active { get; set; } = "ON";
+        public string prop_ui_freecam_inactive { get; set; } = "OFF";
     }
 }

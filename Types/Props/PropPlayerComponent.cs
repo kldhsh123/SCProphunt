@@ -18,8 +18,6 @@ namespace SCProphunt.Types
         internal PropItemComponent item;
 
         private bool _threw = false;
-        private float LastVertVel = 0;
-        private Vector3 LastPlayerPos = Vector3.zero;
 
         private void Start()
         {
@@ -53,23 +51,31 @@ namespace SCProphunt.Types
                     return;//continue;
                     }
 
-                    var camera = player.CameraTransform;
-
-                    var rotAngles = camera.rotation.eulerAngles;
-                    rotAngles.x = 0;
-
-                    var rotation = Quaternion.Euler(rotAngles);
-
-                    var rot = rotation * item.rot;
                     var transform1 = pickup.transform;
-                    var pos = (player.Role != RoleTypeId.Scp079 ? rotation * (item.pos + item.itemOffset) : (item.pos + item.itemOffset)) + player.Position;
-
-                    if (player.RoleManager.CurrentRole is IFpcRole fpc)
+                    if (item.isFreeCam)
                     {
-                        //pickup.gameObject.GetComponent<Rigidbody>().velocity = new Vector3(fpc.FpcModule.Motor.Velocity.x, player.Velocity.y, fpc.FpcModule.Motor.Velocity.z) * 1f;
+                        transform1.position = item.lockedPropPos;
+                        transform1.rotation = item.lockedPropRot;
                     }
-                    transform1.position = pos;
-                    if(!item.rotationLock) transform1.rotation = rot;
+                    else
+                    {
+                        var camera = player.CameraTransform;
+
+                        var rotAngles = camera.rotation.eulerAngles;
+                        rotAngles.x = 0;
+
+                        var rotation = Quaternion.Euler(rotAngles);
+
+                        var rot = rotation * item.rot;
+                        var pos = (player.Role != RoleTypeId.Scp079 ? rotation * (item.pos + item.itemOffset) : (item.pos + item.itemOffset)) + player.Position;
+
+                        if (player.RoleManager.CurrentRole is IFpcRole fpc)
+                        {
+                            //pickup.gameObject.GetComponent<Rigidbody>().velocity = new Vector3(fpc.FpcModule.Motor.Velocity.x, player.Velocity.y, fpc.FpcModule.Motor.Velocity.z) * 1f;
+                        }
+                        transform1.position = pos;
+                        if (!item.rotationLock) transform1.rotation = rot;
+                    }
 
                 //pickupInfo.ServerSetPositionAndRotation(pos, rot);
 

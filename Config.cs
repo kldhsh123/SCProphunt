@@ -155,7 +155,7 @@ namespace SCProphunt.Config
                 Rotation = new Vector3(0f, 0f, -90f),
                 Scale = Vector3.one,
             },
-            [ItemCategory.MicroHID] = new PropConfig()
+            [ItemCategory.SpecialWeapon] = new PropConfig()
             {
                 PlayerHP = 80,
                 PlayerScale = new Vector3(0.5f, 0.5f, 0.5f),

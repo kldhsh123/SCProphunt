@@ -1,10 +1,10 @@
 ﻿using Exiled.API.Features;
+using Map = Exiled.Events.Handlers.Map;
 using Player = Exiled.Events.Handlers.Player;
 using Server = Exiled.Events.Handlers.Server;
 using System;
 using System.Collections.Generic;
 using MEC;
-using HarmonyLib;
 using SCProphunt.Types;
 using UnityEngine;
 using Exiled.API.Features.Items;
@@ -15,8 +15,9 @@ namespace SCProphunt
     public class SCProphunt : Plugin<Config.Config>
     {
         public override string Name => "SCProphunt";
-        public override string Author => "creepycats";
-        public override Version Version => new Version(1, 1, 1);
+        public override string Author => "creepycats (Fixed by kldhsh123)";
+        public override Version Version => new Version(1, 2, 0);
+        public override Version RequiredExiledVersion => new Version(9, 0, 0);
 
         public static SCProphunt Instance { get; set; }
 
@@ -31,24 +32,22 @@ namespace SCProphunt
 
         public List<ItemPickupBase> RandomlySpawnedItems { get; set; } = new List<ItemPickupBase>();
 
-        private Harmony _harmony;
+        private readonly List<CoroutineHandle> _coroutines = new List<CoroutineHandle>();
 
         public override void OnEnabled()
         {
             Instance = this;
-            Log.Info($"{Name} v{Version} - made for v13.1.1 by {Author}");
+            Log.Info($"{Name} v{Version} - adapted for EXILED 9 by {Author}");
             if (Config.Debug)
                 Log.Info("Registering events...");
             RegisterEvents();
             PropDictionary = new Dictionary<string, PropItemComponent>();
             RandomlySpawnedItems = new List<ItemPickupBase>();
 
-            Timing.RunCoroutine(Props.LockProps());
-            Timing.RunCoroutine(Game.HandleGameUpdate());
-            Timing.RunCoroutine(Game.HandleHints());
+            _coroutines.Add(Timing.RunCoroutine(Props.LockProps()));
+            _coroutines.Add(Timing.RunCoroutine(Game.HandleGameUpdate()));
+            _coroutines.Add(Timing.RunCoroutine(Game.HandleHints()));
 
-            //_harmony = new("SCPCosmetics");
-            //_harmony.PatchAll();
             Log.Info("Plugin Enabled!");
         }
         public override void OnDisabled()
@@ -56,11 +55,18 @@ namespace SCProphunt
             if (Config.Debug)
                 Log.Info("Unregistering events...");
             UnregisterEvents();
+
+            foreach (CoroutineHandle handle in _coroutines)
+            {
+                if (handle.IsRunning)
+                    Timing.KillCoroutines(handle);
+            }
+            _coroutines.Clear();
+
+            SoundHandler.StopAudio();
             PropDictionary = new Dictionary<string, PropItemComponent>();
             RandomlySpawnedItems = new List<ItemPickupBase>();
 
-            //_harmony.UnpatchAll();
-            //_harmony = null;
             Log.Info("Disabled Plugin Successfully");
         }
 
@@ -89,6 +95,11 @@ namespace SCProphunt
             Player.Left += PlayerHandler.Left;
             Player.ChangingItem += PlayerHandler.ChangingItem;
             Player.TriggeringTesla += PlayerHandler.TriggeringTesla;
+            Player.Hurting += PlayerHandler.Hurting;
+            Player.InteractingDoor += PlayerHandler.InteractingDoor;
+            Player.InteractingElevator += PlayerHandler.InteractingElevator;
+            Player.InteractingLocker += PlayerHandler.InteractingLocker;
+            Map.ExplodingGrenade += PlayerHandler.ExplodingGrenade;
         }
 
         public void UnregisterEvents()
@@ -106,6 +117,11 @@ namespace SCProphunt
             Player.Left -= PlayerHandler.Left;
             Player.ChangingItem -= PlayerHandler.ChangingItem;
             Player.TriggeringTesla -= PlayerHandler.TriggeringTesla;
+            Player.Hurting -= PlayerHandler.Hurting;
+            Player.InteractingDoor -= PlayerHandler.InteractingDoor;
+            Player.InteractingElevator -= PlayerHandler.InteractingElevator;
+            Player.InteractingLocker -= PlayerHandler.InteractingLocker;
+            Map.ExplodingGrenade -= PlayerHandler.ExplodingGrenade;
         }
     }
 }

@@ -10,7 +10,6 @@ using LightContainmentZoneDecontamination;
 using MEC;
 using Mirror;
 using PlayerRoles;
-using PluginAPI.Core.Zones.Light;
 using SCProphunt.Types;
 using System;
 using System.Collections.Generic;
@@ -57,9 +56,22 @@ namespace SCProphunt
 
         public static string ProcessTranslationKillfeed(string inputTranslation, Player victim, Player attacker = null)
         {
-            string playerColor = SCProphunt.Instance.PropHuntRound.PropHuntTeam[victim.UserId] == "hunter" ? "#f7c331" : "#31bcf7";
-            string attackerColor = attacker != null ? (SCProphunt.Instance.PropHuntRound.PropHuntTeam[attacker.UserId] == "hunter" ? "#f7c331" : "#31bcf7") : "";
-            return ProcessTranslation(inputTranslation).Replace("{victim}", victim != null ? $"<color={playerColor}>{victim.Nickname}</color>" : "").Replace("{attacker}", attacker != null ? $"<color={attackerColor}>{attacker.Nickname}</color>" : "");
+            string victimTeam = null;
+            if (victim != null && victim.UserId != null)
+            {
+                SCProphunt.Instance.PropHuntRound.PropHuntTeam.TryGetValue(victim.UserId, out victimTeam);
+            }
+            string attackerTeam = null;
+            if (attacker != null && attacker.UserId != null)
+            {
+                SCProphunt.Instance.PropHuntRound.PropHuntTeam.TryGetValue(attacker.UserId, out attackerTeam);
+            }
+
+            string playerColor = victimTeam == "hunter" ? "#f7c331" : "#31bcf7";
+            string attackerColor = attacker != null ? (attackerTeam == "hunter" ? "#f7c331" : "#31bcf7") : "";
+            return ProcessTranslation(inputTranslation)
+                .Replace("{victim}", victim != null ? $"<color={playerColor}>{victim.Nickname}</color>" : "")
+                .Replace("{attacker}", attacker != null ? $"<color={attackerColor}>{attacker.Nickname}</color>" : "");
         }
 
         /// <summary>
@@ -83,80 +95,18 @@ namespace SCProphunt
                             if (CurrentTime < SCProphunt.Instance.PropHuntRound.VotingTimeFinish)
                             {
                                 // Broadcast Current Standings
-                                bcMessage += $"\n<size=24><color=#ffef63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_light_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.LightContainment)}]</color> | <color=#4a4a4a>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_heavy_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.HeavyContainment)}]</color> | <color=#ffac63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_entrance_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.Entrance)}]</color></size>\n<size=30>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_broadcast_time_left)}</size>";
+                                bcMessage += $"\n<size=24><color=#ffef63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_light_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.LightContainment)}]</color> | <color=#ffac63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_entrance_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.Entrance)}]</color></size>\n<size=30>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_broadcast_time_left)}</size>";
                             } else
                             {
                                 // Broadcast Result
                                 if (SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.Unspecified)
                                 {
                                     int lightVotes = SCProphunt.Instance.PropHuntRound.MapChoice.Values.Count(e => e == ZoneType.LightContainment);
-                                    int heavyVotes = SCProphunt.Instance.PropHuntRound.MapChoice.Values.Count(e => e == ZoneType.HeavyContainment);
                                     int entranceVotes = SCProphunt.Instance.PropHuntRound.MapChoice.Values.Count(e => e == ZoneType.Entrance);
-                                    bool isTie = false;
-                                    ZoneType leadingZone = ZoneType.LightContainment;
-                                    if (lightVotes > heavyVotes)
-                                    {
-                                        if (lightVotes > entranceVotes)
-                                        {
-                                            isTie = false;
-                                            leadingZone = ZoneType.LightContainment;
-                                            // Light
-                                        }
-                                        else
-                                        {
-                                            if (lightVotes == entranceVotes)
-                                            {
-                                                isTie = true;
-                                                // Tie - Light + Entrance
-                                            }
-                                            else
-                                            {
-                                                // Entrance
-                                                isTie = false;
-                                                leadingZone = ZoneType.Entrance;
-                                            }
-                                        }
-                                    }
-                                    else
-                                    {
-                                        if (lightVotes == heavyVotes)
-                                        {
-                                            isTie = true;
-                                        }
-                                        else
-                                        {
-                                            isTie = false;
-                                            leadingZone = ZoneType.HeavyContainment;
-                                        }
-                                        if (heavyVotes > entranceVotes)
-                                        {
-                                            // Heavy
-                                            isTie = false;
-                                            leadingZone = ZoneType.HeavyContainment;
-                                        }
-                                        else
-                                        {
-                                            if (lightVotes == entranceVotes)
-                                            {
-                                                if (isTie)
-                                                {
-                                                    // Tie - Entrance + Heavy
-                                                    isTie = true;
-                                                }
-                                                else
-                                                {
-                                                    // Tie - Light + Entrance + Heavy
-                                                    isTie = true;
-                                                }
-                                            }
-                                            else
-                                            {
-                                                // Entrance
-                                                isTie = false;
-                                                leadingZone = ZoneType.Entrance;
-                                            }
-                                        }
-                                    }
+                                    bool isTie = lightVotes == entranceVotes;
+                                    ZoneType leadingZone = isTie
+                                        ? (random.Next(2) == 0 ? ZoneType.LightContainment : ZoneType.Entrance)
+                                        : (entranceVotes > lightVotes ? ZoneType.Entrance : ZoneType.LightContainment);
 
                                     SCProphunt.Instance.PropHuntRound.ChosenMap = leadingZone;
                                     SCProphunt.Instance.PropHuntRound.VoteWasTied = isTie;
@@ -176,44 +126,49 @@ namespace SCProphunt
                             Log.Debug($"from {SCProphunt.Instance.PropHuntRound.TimeStarted} to {SCProphunt.Instance.PropHuntRound.TimeFinished}");
 
                             // Divide players into teams
-                            List<Player> playerList = Player.List.ToList();
+                            List<Player> playerList = Player.List.Where(p => p != null && !p.IsNPC).ToList();
                             playerList.ShuffleList();
+
+                            int maxPerTeam = (playerList.Count + 1) / 2;
+                            int propCount = 0;
+                            int hunterCount = 0;
 
                             if (SCProphunt.Instance.LastRoundTeams != null)
                             {
-                                foreach (string _playerId in SCProphunt.Instance.LastRoundTeams.Keys) // Assign Each Player to a team
+                                foreach (string _playerId in SCProphunt.Instance.LastRoundTeams.Keys) // Swap surviving players from last round while keeping teams balanced
                                 {
                                     Player _player = Player.Get(_playerId);
-                                    if (_player == null) continue;
-                                    if (_player.IsNPC) continue;
-                                    if (SCProphunt.Instance.LastRoundTeams[_playerId] == "prop")
-                                    {
-                                        SCProphunt.Instance.PropHuntRound.PropHuntTeam.Add(_player.UserId, "hunter");
-                                    }
-                                    else
-                                    {
-                                        SCProphunt.Instance.PropHuntRound.PropHuntTeam.Add(_player.UserId, "prop");
-                                    }
-                                    HandlePlayerTeamChange(_player, SCProphunt.Instance.PropHuntRound.PropHuntTeam[_player.UserId]);
+                                    if (_player == null || _player.IsNPC || !playerList.Contains(_player)) continue;
+
+                                    string swappedTeam = SCProphunt.Instance.LastRoundTeams[_playerId] == "prop" ? "hunter" : "prop";
+                                    if (swappedTeam == "prop" && propCount >= maxPerTeam) continue;
+                                    if (swappedTeam == "hunter" && hunterCount >= maxPerTeam) continue;
+
+                                    SCProphunt.Instance.PropHuntRound.PropHuntTeam.Add(_player.UserId, swappedTeam);
+                                    if (swappedTeam == "prop") propCount++;
+                                    else hunterCount++;
+
+                                    HandlePlayerTeamChange(_player, swappedTeam);
                                     playerList.Remove(_player);
                                 }
                             }
 
-                            bool teamToggle = false;
-                            foreach (Player _player in playerList) // Assign Each Player to a team
+                            foreach (Player _player in playerList) // Assign remaining players to whichever team has fewer players
                             {
-                                if (_player == null) continue;
-                                if (_player.IsNPC) continue;
-                                if (teamToggle)
+                                string assignedTeam;
+                                if (propCount <= hunterCount)
                                 {
-                                    SCProphunt.Instance.PropHuntRound.PropHuntTeam.Add(_player.UserId, "hunter");
+                                    assignedTeam = "prop";
+                                    propCount++;
                                 }
                                 else
                                 {
-                                    SCProphunt.Instance.PropHuntRound.PropHuntTeam.Add(_player.UserId, "prop");
+                                    assignedTeam = "hunter";
+                                    hunterCount++;
                                 }
-                                HandlePlayerTeamChange(_player, SCProphunt.Instance.PropHuntRound.PropHuntTeam[_player.UserId]);
-                                teamToggle = !teamToggle;
+
+                                SCProphunt.Instance.PropHuntRound.PropHuntTeam.Add(_player.UserId, assignedTeam);
+                                HandlePlayerTeamChange(_player, assignedTeam);
                             }
 
                             // Lock Doors
@@ -224,6 +179,14 @@ namespace SCProphunt
                                     breakDoor.MaxHealth = 999999;
                                     breakDoor.Health = 999999;
                                 }
+                                // Always lock SCP-096 room doors CLOSED (Hunter waiting room)
+                                if (door.Type == DoorType.Scp096 || door.Rooms.Any(r => r.Type == RoomType.Hcz096))
+                                {
+                                    if (!door.IsLocked) door.ChangeLock(Exiled.API.Enums.DoorLockType.AdminCommand);
+                                    if (door.IsOpen) door.IsOpen = false;
+                                    continue;
+                                }
+
                                 // Lock Checkpoints, 096, Elevators
                                 if (door is Exiled.API.Features.Doors.ElevatorDoor elevDoor)
                                 {
@@ -283,19 +246,28 @@ namespace SCProphunt
                                                 }
                                             }
                                         }
-                                        catch (Exception err) { }
+                                        catch (Exception) { }
                                     }
                                 }
                             }
 
+                            // Ensure the exact Inside096 door is locked closed
+                            Transform inside096Transform = SpawnLocationType.Inside096.GetDoor();
+                            Door inside096Door = inside096Transform != null ? Door.Get(inside096Transform.gameObject) : null;
+                            if (inside096Door != null)
+                            {
+                                if (!inside096Door.IsLocked) inside096Door.ChangeLock(Exiled.API.Enums.DoorLockType.AdminCommand);
+                                if (inside096Door.IsOpen) inside096Door.IsOpen = false;
+                            }
+
                             // Disable decontam
-                            DecontaminationController.Singleton.NetworkDecontaminationOverride = DecontaminationStatus.Disabled;
+                            DecontaminationController.Singleton.DecontaminationOverride = DecontaminationStatus.Disabled;
 
                             // Generate random items in each room
                             UniqueItemGeneration();
 
                             // TEST SOUND
-                            SoundHandler.PlayAudio("music.ogg", 5, true, $"{SCProphunt.Instance.Config.PluginTranslations.prophunt}", Vector3.zero);
+                            SoundHandler.PlayAudio("music.ogg", 10, true, $"{SCProphunt.Instance.Config.PluginTranslations.prophunt}", Vector3.zero);
                         }
                     } 
                     if (!SCProphunt.Instance.PropHuntRound.StillInLobby) {
@@ -329,7 +301,7 @@ namespace SCProphunt
                             if (!SCProphunt.Instance.PropHuntRound.RoundEnded)
                             {
                                 SCProphunt.Instance.PropHuntRound.RoundEnded = true;
-                                SoundHandler.PlayAudio($"win.ogg", 15, false, ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.round_end), Vector3.zero, 5f);
+                                SoundHandler.PlayAudio($"win.ogg", 50, false, ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.round_end), Vector3.zero, 5f);
                             }
                         }
                         else
@@ -352,6 +324,19 @@ namespace SCProphunt
                                             Player.Get(playerEntry.Key).Position = Room.Get(SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.LightContainment ? RoomType.LczClassDSpawn : (SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.HeavyContainment ? RoomType.Hcz939 : RoomType.EzGateA)).Position + new UnityEngine.Vector3(0f, 1.5f, 0f);
                                         }
                                     }
+                                    Timing.CallDelayed(0.2f, () =>
+                                    {
+                                        if (SCProphunt.Instance.PropHuntRound == null) return;
+                                        foreach (PropItemComponent propItem in SCProphunt.Instance.PropDictionary.Values)
+                                        {
+                                            if (propItem == null) continue;
+                                            Player propPlayer = Player.Get(propItem.ownerUserId);
+                                            if (propPlayer != null && propPlayer.IsConnected)
+                                            {
+                                                Props.ApplyPropInvisibility(propPlayer, Props.GetPropInfoConfig(propItem.itemType).PlayerScale);
+                                            }
+                                        }
+                                    });
                                 }
                                 bcContent += $"\n <size=30>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.broadcast_time_left)}</size>";
                             }
@@ -433,9 +418,8 @@ namespace SCProphunt
 
                             hintContent += $"\n<size=180>\n</size>\n<size=30>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_instruction)}</size>";
                             hintContent += $"\n<size=27>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_current_selection, player)}</size>";
-                            hintContent += $"\n<size=24><color=#ffef63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_light_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.LightContainment)}]</color> | <color=#4a4a4a>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_heavy_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.HeavyContainment)}]</color> | <color=#ffac63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_entrance_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.Entrance)}]</color></size>";
+                            hintContent += $"\n<size=24><color=#ffef63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_light_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.LightContainment)}]</color> | <color=#ffac63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_entrance_label)} - {ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_vote_count, zone: ZoneType.Entrance)}]</color></size>";
                             hintContent += $"\n<size=24><color=#ffef63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_light_keycard)}]</color> -> <color=#ffef63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_light_label)}]</color></size>";
-                            hintContent += $"\n<size=24><color=#4a4a4a>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_heavy_keycard)}]</color> -> <color=#4a4a4a>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_heavy_label)}]</color></size>";
                             hintContent += $"\n<size=24><color=#ff8f2e>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_entrance_keycard)}]</color> -> <color=#ffac63>[{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.voting_entrance_label)}]</color></size>";
 
                             player.ShowHint(hintContent, 1f);
@@ -521,6 +505,16 @@ namespace SCProphunt
                                     {
                                         hintContent += $"\n<size=20>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.prop_ui_taunt_hint)} (<color=#63f542>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.prop_ui_taunt_ready)}</color>)</size>\n";
                                     }
+
+                                    // FREE CAM MESSAGE
+                                    if (propItem.isFreeCam)
+                                    {
+                                        hintContent += $"<size=20>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.prop_ui_freecam_hint)} (<color=#63f542>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.prop_ui_freecam_active)}</color>)</size>\n";
+                                    }
+                                    else
+                                    {
+                                        hintContent += $"<size=20>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.prop_ui_freecam_hint)} (<color=#f54842>{ProcessTranslation(SCProphunt.Instance.Config.PluginTranslations.prop_ui_freecam_inactive)}</color>)</size>\n";
+                                    }
                                 }
                             }
                             hintContent += $"</size>\n<size=180>\n</size>\n";
@@ -562,9 +556,15 @@ namespace SCProphunt
             {
                 if (_player == null) continue;
                 if (_player.IsNPC) continue;
+                _player.IsNoclipEnabled = false;
+                _player.IsNoclipPermitted = false;
                 _player.Role.Set(RoleTypeId.Tutorial);
                 _player.Scale = Vector3.one;
                 _player.Health = 100;
+                if (_player.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+                {
+                    fpcRole.IsInvisible = false;
+                }
 
                 if (_player.TryGetEffect(EffectType.Disabled, out StatusEffectBase statusEffect))
                 {
@@ -582,10 +582,6 @@ namespace SCProphunt
                     _player.AddItem(ItemType.KeycardScientist);
                 });
                 Timing.CallDelayed(0.3f, delegate
-                {
-                    _player.AddItem(ItemType.KeycardGuard);
-                });
-                Timing.CallDelayed(0.4f, delegate
                 {
                     _player.AddItem(ItemType.KeycardResearchCoordinator);
                 });
@@ -613,7 +609,23 @@ namespace SCProphunt
             // Remove all Prop Objects
             foreach (PropItemComponent _pic in SCProphunt.Instance.PropDictionary.Values)
             {
-                NetworkServer.Destroy(_pic.item.gameObject);
+                if (_pic != null && _pic.isFreeCam)
+                {
+                    Player owner = Player.Get(_pic.ownerUserId);
+                    if (owner != null)
+                    {
+                        owner.IsNoclipEnabled = false;
+                        owner.IsNoclipPermitted = false;
+                        if (owner.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+                        {
+                            fpcRole.IsInvisible = false;
+                        }
+                    }
+                }
+                if (_pic != null && _pic.item != null)
+                {
+                    NetworkServer.Destroy(_pic.item.gameObject);
+                }
             }
             SCProphunt.Instance.PropDictionary = new Dictionary<string, PropItemComponent>();
 
@@ -628,9 +640,15 @@ namespace SCProphunt
             {
                 if (_player == null) continue;
                 if (_player.IsNPC) continue;
+                _player.IsNoclipEnabled = false;
+                _player.IsNoclipPermitted = false;
                 _player.Role.Set(RoleTypeId.Tutorial);
                 _player.Scale = Vector3.one;
                 _player.Health = 100;
+                if (_player.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+                {
+                    fpcRole.IsInvisible = false;
+                }
 
                 if (_player.TryGetEffect(EffectType.Disabled, out StatusEffectBase statusEffect))
                 {
@@ -665,63 +683,20 @@ namespace SCProphunt
             // Add New Items
             System.Random random = new System.Random();
 
-            List<RoomType> LczRooms = new List<RoomType> {
-                RoomType.Lcz173,
-                RoomType.Lcz914,
-                RoomType.Lcz330,
-                RoomType.LczArmory,
-                RoomType.LczCafe,
-                RoomType.LczCheckpointA,
-                RoomType.LczCheckpointB,
-                RoomType.LczCrossing,
-                RoomType.LczCurve,
-                RoomType.LczGlassBox,
-                RoomType.LczPlants,
-                RoomType.LczStraight,
-                RoomType.LczTCross,
-                RoomType.LczToilets,
-            };
-
-            List<RoomType> HczRooms = new List<RoomType> {
-                RoomType.Hcz939,
-                RoomType.Hcz079,
-                RoomType.Hcz106,
-                RoomType.HczArmory,
-                RoomType.HczCrossing,
-                RoomType.HczCurve,
-                RoomType.HczElevatorA,
-                RoomType.HczElevatorB,
-                RoomType.HczEzCheckpointA,
-                RoomType.HczEzCheckpointB,
-                RoomType.HczHid,
-                RoomType.HczNuke,
-                RoomType.HczServers,
-                RoomType.HczStraight,
-                RoomType.HczTCross,
-                RoomType.HczTesla,
-                RoomType.HczTestRoom
-            };
-
-            List<RoomType> EntranceRooms = new List<RoomType> {
-                RoomType.EzCheckpointHallway,
-                RoomType.EzCollapsedTunnel,
-                RoomType.EzCrossing,
-                RoomType.EzCurve,
-                RoomType.EzDownstairsPcs,
-                RoomType.EzGateA,
-                RoomType.EzGateB,
-                RoomType.EzIntercom,
-                RoomType.EzPcs,
-                RoomType.EzShelter,
-                RoomType.EzStraight,
-                RoomType.EzTCross,
-                RoomType.EzUpstairsPcs,
-                RoomType.EzVent
+            HashSet<RoomType> excludedRooms = new HashSet<RoomType>
+            {
+                RoomType.Unknown,
+                RoomType.Pocket,
+                RoomType.Surface,
+                RoomType.LczAirlock,
+                RoomType.LczClassDSpawn,
+                RoomType.Hcz096,
+                RoomType.Hcz049
             };
 
             foreach (Room room in Room.List)
             {
-                if ((SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.LightContainment && !LczRooms.Contains(room.Type)) || (SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.HeavyContainment && !HczRooms.Contains(room.Type)) || (SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.Entrance && !EntranceRooms.Contains(room.Type))) continue;
+                if (room.Zone != SCProphunt.Instance.PropHuntRound.ChosenMap || excludedRooms.Contains(room.Type)) continue;
                 int numItems = random.Next(12) + 4;
                 int playerCount = SCProphunt.Instance.PropHuntRound.PropHuntTeam.Count();
                 if (playerCount > 8)
@@ -732,7 +707,10 @@ namespace SCProphunt
                 {
                     Vector3 offsetPos = new Vector3((float)(random.NextDouble() * 10) - 5, 1.5f, (float)(random.NextDouble() * 10) - 5);
                     ItemPickupBase prop = Props.CreateRandomPropItem(room.Position + offsetPos, Quaternion.Euler((float)(random.NextDouble() * 360), (float)(random.NextDouble() * 360), (float)(random.NextDouble() * 360)));
-                    SCProphunt.Instance.RandomlySpawnedItems.Add(prop);
+                    if (prop != null)
+                    {
+                        SCProphunt.Instance.RandomlySpawnedItems.Add(prop);
+                    }
                 }
             }
         }
@@ -748,7 +726,7 @@ namespace SCProphunt
                 {
                     NetworkServer.Destroy(item.gameObject);
                 }
-                catch (Exception e) { }
+                catch (Exception) { }
             }
             SCProphunt.Instance.RandomlySpawnedItems.Clear();
 
@@ -787,7 +765,7 @@ namespace SCProphunt
                     {
                         player.ClearInventory();
                         player.AddItem(ItemType.GrenadeFlash);
-
+                        player.AddItem(ItemType.GrenadeHE);
                     });
 
                     player.ChangeAppearance(RoleTypeId.Spectator, true, 0);
@@ -831,10 +809,12 @@ namespace SCProphunt
 
                     if (CurrentTime - SCProphunt.Instance.PropHuntRound.TimeStarted > (30 * 1000))
                     {
-                        player.Position = Room.Get(SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.LightContainment ? RoomType.LczClassDSpawn : (SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.HeavyContainment ? RoomType.Hcz939 : RoomType.EzGateA)).Position + new UnityEngine.Vector3(0f,1.5f,0f);
-                    } else
+                        player.Position = Room.Get(SCProphunt.Instance.PropHuntRound.ChosenMap == ZoneType.LightContainment ? RoomType.LczClassDSpawn : RoomType.EzGateA).Position + new UnityEngine.Vector3(0f, 1.5f, 0f);
+                    }
+                    else
                     {
-                        player.Position = Room.Get(Exiled.API.Enums.RoomType.Hcz096).Position + new UnityEngine.Vector3(0f, 1.5f, 0f);
+                        Vector3 waitPos = SpawnLocationType.Inside096.GetPosition();
+                        player.Position = waitPos != Vector3.zero ? waitPos : RoleTypeId.Tutorial.GetRandomSpawnLocation().Position;
                     }
 
                     player.IsGodModeEnabled = false;

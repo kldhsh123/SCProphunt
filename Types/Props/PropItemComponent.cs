@@ -13,5 +13,9 @@ namespace SCProphunt.Types
         internal ItemPickupBase item;
         internal bool rotationLock;
         internal ItemType itemType;
+        internal bool isFreeCam;
+        internal Vector3 lockedPropPos;
+        internal Quaternion lockedPropRot;
+        internal Vector3 savedPlayerPos;
     }
 }

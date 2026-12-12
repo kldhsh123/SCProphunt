@@ -1,4 +1,5 @@
-﻿using Exiled.API.Extensions;
+﻿using Exiled.API.Enums;
+using Exiled.API.Extensions;
 using Exiled.API.Features;
 using Exiled.API.Features.Items;
 using InventorySystem;
@@ -12,7 +13,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using YamlDotNet.Core.Tokens;
 
 namespace SCProphunt
 {
@@ -36,7 +36,7 @@ namespace SCProphunt
 
                         _propItem.player.MoveProp();
                     }
-                    catch (Exception e) { }
+                    catch (Exception) { }
                 }
                 yield return Timing.WaitForSeconds(0.025f);
             }
@@ -106,7 +106,8 @@ namespace SCProphunt
             if (prop.Rotation != Quaternion.identity) rot = prop.Rotation;
             if (prop.Scale != Vector3.one || prop.Position != Vector3.zero || prop.Rotation != Quaternion.identity) item = prop.Item;
 
-            var itemModel = InventoryItemLoader.AvailableItems[item];
+            if (!InventoryItemLoader.AvailableItems.TryGetValue(item, out var itemModel) || itemModel.PickupDropModel == null)
+                return null;
 
             var psi = new PickupSyncInfo()
             {
@@ -190,19 +191,13 @@ namespace SCProphunt
 
             player.Health = (player.Health / maxHealth) * propInfo.PlayerHP;
 
-            player.ReferenceHub.transform.localScale = new Vector3(0f,0f,0f);
-            foreach (Player item in Player.List)
-            {
-                if (player.UserId != item.UserId)
-                {
-                    Server.SendSpawnMessage?.Invoke(null, new object[2] { player.NetworkIdentity, item.Connection });
-                }
-            }
-            player.ReferenceHub.transform.localScale = propInfo.PlayerScale;
-            Server.SendSpawnMessage?.Invoke(null, new object[2] { player.NetworkIdentity, player.Connection });
-            //player.Scale = propInfo.PlayerScale;
+            ApplyPropInvisibility(player, propInfo.PlayerScale);
 
-            SCProphunt.Instance.PropDictionary.Add(player.UserId, Props.SpawnPropItem(player, propInfo));
+            PropItemComponent spawnedProp = Props.SpawnPropItem(player, propInfo);
+            if (spawnedProp != null)
+            {
+                SCProphunt.Instance.PropDictionary.Add(player.UserId, spawnedProp);
+            }
         }
 
         /// <summary>
@@ -255,16 +250,21 @@ namespace SCProphunt
         /// <returns></returns>
         public static ItemPickupBase CreateRandomPropItem(Vector3 position, Quaternion rotation)
         {
-            Array values = Enum.GetValues(typeof(ItemType));
+            List<KeyValuePair<ItemType, ItemBase>> validItems = InventoryItemLoader.AvailableItems
+                .Where(kvp => kvp.Key != ItemType.None
+                    && kvp.Key != ItemType.Coin
+                    && !SCProphunt.Instance.Config.ProhibitedPropTypes.Contains(kvp.Key)
+                    && kvp.Value != null
+                    && kvp.Value.PickupDropModel != null)
+                .ToList();
+
+            if (validItems.Count == 0)
+                return null;
+
             System.Random random = new System.Random();
-            ItemType item = ItemType.None;
-
-            while (!(item != ItemType.None && item != ItemType.Coin && !SCProphunt.Instance.Config.ProhibitedPropTypes.Contains(item)))
-            {
-                item = (ItemType)values.GetValue(random.Next(values.Length));
-            }
-
-            var itemModel = InventoryItemLoader.AvailableItems[item];
+            KeyValuePair<ItemType, ItemBase> selected = validItems[random.Next(validItems.Count)];
+            ItemType item = selected.Key;
+            ItemBase itemModel = selected.Value;
 
             var psi = new PickupSyncInfo()
             {
@@ -282,14 +282,83 @@ namespace SCProphunt
         }
 
         /// <summary>
-        /// Plays a Prop Taunt sound at the player's location
+        /// Applies prop-style invisibility using EXILED FpcRole.IsInvisible + Spectator appearance.
+        /// Never calls SendSpawnMessage for other players, which would re-spawn a frozen ClassD body on their screen.
+        /// </summary>
+        /// <param name="player"></param>
+        /// <param name="selfScale"></param>
+        public static void ApplyPropInvisibility(Player player, Vector3 selfScale)
+        {
+            if (player == null || !player.IsConnected) return;
+
+            if (player.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+            {
+                fpcRole.IsInvisible = true;
+            }
+
+            player.ReferenceHub.transform.localScale = selfScale;
+            Server.SendSpawnMessage?.Invoke(null, new object[2] { player.NetworkIdentity, player.Connection });
+
+            player.ChangeAppearance(RoleTypeId.Spectator, true, 0);
+        }
+
+        /// <summary>
+        /// Toggles Free Cam mode for a prop player, locking the prop in place while allowing the player to fly around invisibly.
+        /// </summary>
+        /// <param name="player"></param>
+        public static void ToggleFreeCam(Player player)
+        {
+            if (player == null || player.UserId == null) return;
+            if (!SCProphunt.Instance.PropDictionary.TryGetValue(player.UserId, out PropItemComponent propItem) || propItem == null || propItem.item == null)
+                return;
+
+            Vector3 propScale = GetPropInfoConfig(propItem.itemType).PlayerScale;
+
+            if (!propItem.isFreeCam)
+            {
+                if (SCProphunt.Instance.PropHuntRound == null || !SCProphunt.Instance.PropHuntRound.HuntersReleased)
+                    return;
+
+                propItem.isFreeCam = true;
+                propItem.lockedPropPos = propItem.item.transform.position;
+                propItem.lockedPropRot = propItem.item.transform.rotation;
+                propItem.savedPlayerPos = player.Position;
+
+                player.IsNoclipPermitted = true;
+                player.IsNoclipEnabled = true;
+                ApplyPropInvisibility(player, propScale);
+                Timing.CallDelayed(0.1f, () =>
+                {
+                    if (propItem != null && propItem.isFreeCam && player != null && player.IsConnected)
+                    {
+                        ApplyPropInvisibility(player, propScale);
+                    }
+                });
+            }
+            else
+            {
+                propItem.isFreeCam = false;
+                player.IsNoclipEnabled = false;
+                player.IsNoclipPermitted = false;
+                player.Position = propItem.savedPlayerPos;
+                ApplyPropInvisibility(player, propScale);
+            }
+        }
+
+        /// <summary>
+        /// Plays a Prop Taunt sound at the player's location (or locked prop position during Free Cam)
         /// </summary>
         /// <param name="player"></param>
         public static void Taunt(Player player) {
             if (SCProphunt.Instance.PropHuntRound.TauntedPropPlayers.ContainsKey(player.UserId)) { return; }
             long CurrentTime = (long)DateTime.UtcNow.Subtract(new DateTime(1970, 1, 1)).TotalMilliseconds;
             System.Random random = new System.Random();
-            SoundHandler.PlayAudio($"taunts/{1 + random.Next(SCProphunt.Instance.Config.NumberOfTaunts)}.ogg", 15, false, "TauntSoundEffect", player.GameObject.transform.position, 5f);
+            bool inFreeCam = SCProphunt.Instance.PropDictionary.TryGetValue(player.UserId, out PropItemComponent propItem)
+                && propItem != null
+                && propItem.isFreeCam;
+            Vector3 soundPos = inFreeCam ? propItem.lockedPropPos : player.Position;
+            Player follow = inFreeCam ? null : player;
+            SoundHandler.PlayAudio($"taunts/{1 + random.Next(SCProphunt.Instance.Config.NumberOfTaunts)}.ogg", 100, false, "TauntSoundEffect", soundPos, 5f, follow);
             SCProphunt.Instance.PropHuntRound.TauntedPropPlayers.Add(player.UserId, CurrentTime);
         }
     }

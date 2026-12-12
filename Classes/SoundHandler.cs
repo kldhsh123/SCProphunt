@@ -1,187 +1,236 @@
-﻿using CentralAuth;
-using Discord;
-using Exiled.API.Enums;
-using Exiled.API.Extensions;
-using Exiled.API.Features;
-using Exiled.API.Features.Components;
-using Exiled.API.Features.Roles;
+﻿using Exiled.API.Features;
+using Exiled.API.Features.Toys;
 using MEC;
-using Mirror;
-using PlayerRoles;
-using SCPSLAudioApi.AudioCore;
+using NVorbis;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Xml.Linq;
 using UnityEngine;
-using VoiceChat;
+using VoiceChat.Codec;
+using VoiceChat.Codec.Enums;
 
 namespace SCProphunt
 {
     public class SoundHandler
     {
+        private const int SampleRate = 48000;
+        private const int FrameSize = 480; // 10ms at 48kHz
+        private const double FrameDurationSeconds = 0.01;
+        private const int MaxFramesPerTick = 5;
 
-        // Borrowed from AutoEvents <3
-        public static List<ReferenceHub> AudioPlayers = new List<ReferenceHub>();
-        public static void PlayAudio(string audioFile, byte volume, bool loop, string soundName, Vector3 position, float dur = 0)
+        private sealed class ActiveAudio
+        {
+            public Speaker Speaker;
+            public CoroutineHandle Coroutine;
+            public Player FollowPlayer;
+            public bool StopRequested;
+        }
+
+        private static readonly List<ActiveAudio> ActiveAudios = new List<ActiveAudio>();
+        private static byte _nextControllerId = 1;
+
+        private static byte AllocateControllerId()
+        {
+            byte id = _nextControllerId++;
+            if (_nextControllerId == 0)
+            {
+                _nextControllerId = 1;
+            }
+            return id;
+        }
+
+        public static void PlayAudio(string audioFile, byte volume, bool loop, string soundName, Vector3 position, float dur = 0, Player followPlayer = null)
         {
             if (!SCProphunt.Instance.Config.EnableAudio) return;
 
             try
             {
-                //var newPlayer = UnityEngine.Object.Instantiate(NetworkManager.singleton.playerPrefab);
-                int id = 9999 + AudioPlayers.Count;
-                //var fakeConnection = new FakeConnection(id++);
-                //var hubPlayer = newPlayer.GetComponent<ReferenceHub>();
-                //AudioPlayers.Add(hubPlayer);
-                //NetworkServer.AddPlayerForConnection(fakeConnection, newPlayer);
-                Npc audioNpc = SpawnFix(soundName, position != Vector3.zero ? RoleTypeId.Tutorial : RoleTypeId.Spectator, id, "");
-                var hubPlayer = audioNpc.ReferenceHub;
-                AudioPlayers.Add(hubPlayer);
-
-                try
+                string path = Path.Combine(Path.Combine(Paths.Configs, "ProphuntSounds"), audioFile);
+                if (!File.Exists(path))
                 {
-                    hubPlayer.nicknameSync.SetNick(soundName);
-                }
-                catch (Exception) { }
-
-                var audioPlayer = AudioPlayerBase.Get(hubPlayer);
-
-                var path = Path.Combine(Path.Combine(Paths.Configs, "ProphuntSounds"), audioFile);
-
-                audioPlayer.Enqueue(path, -1);
-                audioPlayer.LogDebug = false;
-                audioPlayer.BroadcastChannel = VoiceChatChannel.Intercom;
-                if (position != Vector3.zero)
-                {
-                    audioPlayer.BroadcastChannel = VoiceChatChannel.Proximity;
-                    try
-                    {
-                        hubPlayer.roleManager.ServerSetRole(RoleTypeId.Tutorial, RoleChangeReason.None, RoleSpawnFlags.None);
-                        hubPlayer.gameObject.transform.position = position;
-
-                        hubPlayer.gameObject.transform.localScale = Vector3.zero;
-                        foreach (Player item in Player.List)
-                        {
-                            Server.SendSpawnMessage?.Invoke(null, new object[2] { hubPlayer.networkIdentity, item.Connection });
-                        }
-                    }
-                    catch (Exception) { }
-                }
-                audioPlayer.Volume = volume;
-                audioPlayer.Loop = loop;
-                audioPlayer.Play(0);
-
-                if (dur != 0)
-                {
-                    Timing.CallDelayed(dur, delegate
-                    {
-                        hubPlayer.transform.position = new Vector3(-99999,-99999,-99999);
-                        AudioPlayers.Remove(hubPlayer);
-                        if (audioPlayer.CurrentPlay != null)
-                        {
-                            audioPlayer.Stoptrack(true);
-                            audioPlayer.OnDestroy();
-                        }
-
-                        hubPlayer.gameObject.transform.position = new Vector3(-9999f, -9999f, -9999f);
-                        Timing.CallDelayed(0.5f, () =>
-                        {
-                            NetworkServer.Destroy(hubPlayer.gameObject);
-                        });
-                        //NetworkConnectionToClient conn = hubPlayer.connectionToClient;
-                        //hubPlayer.OnDestroy();
-                        //CustomNetworkManager.TypedSingleton.OnServerDisconnect(conn);
-                        //UnityEngine.Object.Destroy(hubPlayer.gameObject);
-                    });
+                    Log.Warn($"[SCProphunt] Audio file not found: {path}");
+                    return;
                 }
 
-                Log.Debug($"Playing sound {path}");
+                bool isSpatial = position != Vector3.zero || followPlayer != null;
+                Vector3 spawnPos = followPlayer != null ? followPlayer.Position : position;
+                Speaker speaker = Speaker.Create(spawnPos, null, null, true);
+                speaker.ControllerId = AllocateControllerId();
+                speaker.IsSpatial = isSpatial;
+                speaker.Volume = Mathf.Clamp01(volume / 100f);
+
+                if (isSpatial)
+                {
+                    speaker.MinDistance = 1f;
+                    speaker.MaxDistance = 25f;
+                }
+                else
+                {
+                    // SpeakerToyPlaybackBase culls by MaxDistance even when IsSpatial is false.
+                    speaker.MinDistance = 5000f;
+                    speaker.MaxDistance = 5000f;
+                }
+
+                ActiveAudio active = new ActiveAudio
+                {
+                    Speaker = speaker,
+                    FollowPlayer = followPlayer,
+                    StopRequested = false
+                };
+
+                active.Coroutine = Timing.RunCoroutine(StreamOggAudio(active, path, loop, dur));
+                ActiveAudios.Add(active);
+
+                Log.Debug($"Playing sound {path} ({soundName}) via SpeakerToy (ControllerId={speaker.ControllerId}, Spatial={isSpatial})");
             }
             catch (Exception e)
             {
-                Log.Error($"Error on: {e.Data} -- {e.StackTrace}");
+                Log.Error($"Error playing audio '{audioFile}': {e}");
             }
         }
+
         public static void StopAudio()
         {
-            foreach (var player in AudioPlayers)
+            foreach (ActiveAudio active in ActiveAudios.ToArray())
             {
-                if (!player) continue;
-                var audioPlayer = AudioPlayerBase.Get(player);
-                if (!audioPlayer) continue;
-
-                if (audioPlayer.CurrentPlay != null)
+                active.StopRequested = true;
+                if (active.Coroutine.IsRunning)
                 {
-                    audioPlayer.Stoptrack(true);
-                    audioPlayer.OnDestroy();
+                    Timing.KillCoroutines(active.Coroutine);
                 }
 
-                player.gameObject.transform.position = new Vector3(-9999f, -9999f, -9999f);
-                Timing.CallDelayed(0.5f, () =>
+                if (active.Speaker != null)
                 {
-                    NetworkServer.Destroy(player.gameObject);
-                });
-                //NetworkConnectionToClient conn = player.connectionToClient;
-                //player.OnDestroy();
-                //CustomNetworkManager.TypedSingleton.OnServerDisconnect(conn);
-                //NetworkServer.Destroy(player.gameObject);
+                    try
+                    {
+                        active.Speaker.Destroy();
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Debug($"Ignore speaker destroy error: {e.Message}");
+                    }
+                }
             }
-            AudioPlayers.Clear();
+
+            ActiveAudios.Clear();
         }
-        public static Npc SpawnFix(string name, RoleTypeId role, int id = 0, string userId = "", Vector3? position = null)
+
+        private static IEnumerator<float> StreamOggAudio(ActiveAudio active, string path, bool loop, float durationLimit)
         {
-            GameObject gameObject = UnityEngine.Object.Instantiate(Mirror.NetworkManager.singleton.playerPrefab);
-            Npc npc = new Npc(gameObject)
-            {
-                IsNPC = true
-            };
+            VorbisReader reader = null;
+            OpusEncoder encoder = null;
+
             try
             {
-                npc.ReferenceHub.roleManager.InitializeNewRole(RoleTypeId.None, RoleChangeReason.None, RoleSpawnFlags.None);
-            }
-            catch (Exception arg)
-            {
-                Log.Debug($"Ignore: {arg}");
-            }
+                reader = new VorbisReader(path);
+                encoder = new OpusEncoder(OpusApplicationType.Audio);
 
-            if (RecyclablePlayerId.FreeIds.Contains(id))
-            {
-                RecyclablePlayerId.FreeIds.RemoveFromQueue(id);
-            }
-            else if (RecyclablePlayerId._autoIncrement >= id)
-            {
-                id = ++RecyclablePlayerId._autoIncrement;
-            }
-
-            NetworkServer.AddPlayerForConnection(new FakeConnection(id), gameObject);
-            try
-            {
-                npc.ReferenceHub.authManager.NetworkSyncedUserId = "ID_Dedicated";
-            }
-            catch (Exception arg2)
-            {
-                Log.Debug($"Ignore: {arg2}");
-            }
-
-            npc.ReferenceHub.nicknameSync.Network_myNickSync = name;
-            Player.Dictionary.Add(gameObject, npc);
-            Timing.CallDelayed(0.3f, delegate
-            {
-                npc.Role.Set(role, SpawnReason.RoundStart, RoleSpawnFlags.None);
-            });
-            if (position.HasValue)
-            {
-                Timing.CallDelayed(0.5f, delegate
+                int channels = Math.Max(1, reader.Channels);
+                if (reader.SampleRate != SampleRate)
                 {
-                    npc.Position = position.Value;
-                });
-            }
+                    Log.Warn($"[SCProphunt] Audio '{path}' sample rate is {reader.SampleRate}Hz (expected {SampleRate}Hz); playback pitch/speed may differ.");
+                }
 
-            return npc;
+                float[] readBuffer = new float[FrameSize * channels];
+                float[] monoBuffer = new float[FrameSize];
+                byte[] encodedBuffer = new byte[512];
+
+                Stopwatch stopwatch = Stopwatch.StartNew();
+                long framesSent = 0;
+
+                while (!active.StopRequested && active.Speaker != null)
+                {
+                    if (active.FollowPlayer != null && active.FollowPlayer.IsConnected && active.FollowPlayer.IsAlive)
+                    {
+                        active.Speaker.Position = active.FollowPlayer.Position;
+                    }
+
+                    if (durationLimit > 0f && stopwatch.Elapsed.TotalSeconds >= durationLimit)
+                    {
+                        break;
+                    }
+
+                    int sentThisTick = 0;
+                    while (!active.StopRequested
+                        && sentThisTick < MaxFramesPerTick
+                        && stopwatch.Elapsed.TotalSeconds >= framesSent * FrameDurationSeconds)
+                    {
+                        int samplesRead = reader.ReadSamples(readBuffer, 0, readBuffer.Length);
+                        if (samplesRead == 0)
+                        {
+                            if (loop)
+                            {
+                                reader.SamplePosition = 0;
+                                samplesRead = reader.ReadSamples(readBuffer, 0, readBuffer.Length);
+                                if (samplesRead == 0)
+                                {
+                                    active.StopRequested = true;
+                                    break;
+                                }
+                            }
+                            else
+                            {
+                                active.StopRequested = true;
+                                break;
+                            }
+                        }
+
+                        int monoSamples = samplesRead / channels;
+                        if (channels == 1)
+                        {
+                            Array.Copy(readBuffer, monoBuffer, monoSamples);
+                        }
+                        else
+                        {
+                            for (int i = 0; i < monoSamples; i++)
+                            {
+                                float sum = 0f;
+                                int baseIdx = i * channels;
+                                for (int c = 0; c < channels; c++)
+                                {
+                                    sum += readBuffer[baseIdx + c];
+                                }
+                                monoBuffer[i] = sum / channels;
+                            }
+                        }
+
+                        if (monoSamples < FrameSize)
+                        {
+                            Array.Clear(monoBuffer, monoSamples, FrameSize - monoSamples);
+                        }
+
+                        int encodedLen = encoder.Encode(monoBuffer, encodedBuffer, FrameSize);
+                        if (encodedLen > 0)
+                        {
+                            active.Speaker.Play(encodedBuffer, encodedLen, null);
+                        }
+
+                        framesSent++;
+                        sentThisTick++;
+                    }
+
+                    yield return Timing.WaitForOneFrame;
+                }
+            }
+            finally
+            {
+                encoder?.Dispose();
+                reader?.Dispose();
+
+                ActiveAudios.Remove(active);
+                if (active.Speaker != null)
+                {
+                    try
+                    {
+                        active.Speaker.Destroy();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    active.Speaker = null;
+                }
+            }
         }
     }
 }

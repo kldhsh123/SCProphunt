@@ -1,4 +1,5 @@
 ﻿using Exiled.API.Features;
+using Exiled.Events.EventArgs.Map;
 using Exiled.Events.EventArgs.Player;
 using System.Collections.Generic;
 using SCProphunt.Types;
@@ -12,13 +13,22 @@ using UnityEngine;
 using Exiled.API.Features.Items;
 using InventorySystem.Items.Pickups;
 using Exiled.API.Features.DamageHandlers;
-using PluginAPI.Core.Interfaces;
 using Exiled.API.Enums;
 
 namespace SCProphunt.handlers
 {
     public class playerHandler
     {
+        private static bool IsInFreeCam(Player player)
+        {
+            if (SCProphunt.Instance.PropHuntRound == null || player == null || player.UserId == null || player.IsNPC)
+                return false;
+
+            return SCProphunt.Instance.PropDictionary.TryGetValue(player.UserId, out PropItemComponent propItem)
+                && propItem != null
+                && propItem.isFreeCam;
+        }
+
         public void ChangingRole(ChangingRoleEventArgs args)
         {
             if (SCProphunt.Instance.PropHuntRound == null) return;
@@ -38,6 +48,15 @@ namespace SCProphunt.handlers
 
                     if (SCProphunt.Instance.PropDictionary.TryGetValue(args.Player.UserId, out PropItemComponent _foundProp))
                     {
+                        if (_foundProp.isFreeCam)
+                        {
+                            args.Player.IsNoclipEnabled = false;
+                            args.Player.IsNoclipPermitted = false;
+                        }
+                        if (args.Player.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+                        {
+                            fpcRole.IsInvisible = false;
+                        }
                         SCProphunt.Instance.PropDictionary.Remove(args.Player.UserId);
                         NetworkServer.Destroy(_foundProp.item.gameObject);
                     }
@@ -84,6 +103,15 @@ namespace SCProphunt.handlers
                 // Remove any props
                 if (SCProphunt.Instance.PropDictionary.TryGetValue(args.Player.UserId, out PropItemComponent _foundProp))
                 {
+                    if (_foundProp.isFreeCam)
+                    {
+                        args.Player.IsNoclipEnabled = false;
+                        args.Player.IsNoclipPermitted = false;
+                    }
+                    if (args.Player.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+                    {
+                        fpcRole.IsInvisible = false;
+                    }
                     SCProphunt.Instance.PropDictionary.Remove(args.Player.UserId);
                     NetworkServer.Destroy(_foundProp.item.gameObject);
                 }
@@ -102,6 +130,7 @@ namespace SCProphunt.handlers
             if (args.Player.IsNPC) return;
 
             args.IsAllowed = false;
+            if (IsInFreeCam(args.Player)) return;
             if (SCProphunt.Instance.PropHuntRound.PropHuntTeam.ContainsKey(args.Player.UserId))
             {
                 if (SCProphunt.Instance.PropHuntRound.PropHuntTeam[args.Player.UserId] == "prop")
@@ -144,6 +173,8 @@ namespace SCProphunt.handlers
             if (args.Player.UserId == null) return;
             if (args.Player.IsNPC) return;
 
+            if (IsInFreeCam(args.Player)) return;
+
             if (SCProphunt.Instance.PropHuntRound.PropHuntTeam.ContainsKey(args.Player.UserId))
             {
                 if (SCProphunt.Instance.PropHuntRound.PropHuntTeam[args.Player.UserId] == "prop" && SCProphunt.Instance.PropDictionary.TryGetValue(args.Player.UserId, out PropItemComponent propItem))
@@ -157,6 +188,7 @@ namespace SCProphunt.handlers
         public void Shooting(ShootingEventArgs args)
         {
             if (SCProphunt.Instance.PropHuntRound == null) return;
+            if (SCProphunt.Instance.PropHuntRound.StillInLobby) return;
             if (args.Player.UserId == null) return;
             if (args.Player.IsNPC) return;
 
@@ -176,21 +208,31 @@ namespace SCProphunt.handlers
                 if (raycastHit.transform.gameObject.TryGetComponent<PropItemComponent>(out PropItemComponent propItemComponent))
                 {
                     Player hitPlayer = Player.Get(propItemComponent.ownerUserId);
+                    if (hitPlayer == null) return;
                     args.Player.ShowHitMarker(1f);
                     if (!hitPlayer.IsGodModeEnabled) hitPlayer.Health -= 5; // Base Damage for any gun
                     if (hitPlayer.Health < 1) {
-                        SCProphunt.Instance.PropHuntRound.KilledPlayers.Add(hitPlayer.UserId);
+                        propItemComponent.isFreeCam = false;
+                        hitPlayer.IsNoclipEnabled = false;
+                        hitPlayer.IsNoclipPermitted = false;
+                        if (hitPlayer.Role is Exiled.API.Features.Roles.FpcRole hitFpcRole)
+                            hitFpcRole.IsInvisible = false;
+                        if (!SCProphunt.Instance.PropHuntRound.KilledPlayers.Contains(hitPlayer.UserId))
+                            SCProphunt.Instance.PropHuntRound.KilledPlayers.Add(hitPlayer.UserId);
                         args.Player.Health += SCProphunt.Instance.Config.PropKillHP;
-                        SCProphunt.Instance.PropHuntRound.KillFeed.Add(Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_found_player, hitPlayer, args.Player), CurrentTime);
-                        hitPlayer.Kill(Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_found_player, hitPlayer, args.Player));
+                        string killMsg = Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_found_player, hitPlayer, args.Player);
+                        SCProphunt.Instance.PropHuntRound.KillFeed[killMsg] = CurrentTime;
+                        hitPlayer.Kill(killMsg);
                     }
                 } else
                 {
                     if (!args.Player.IsGodModeEnabled) args.Player.Health -= 5; // Base Damage for Missing
                     if (args.Player.Health < 1) {
-                        SCProphunt.Instance.PropHuntRound.KilledPlayers.Add(args.Player.UserId);
-                        SCProphunt.Instance.PropHuntRound.KillFeed.Add(Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_cant_find, args.Player), CurrentTime);
-                        args.Player.Kill(Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_cant_find, args.Player));
+                        if (!SCProphunt.Instance.PropHuntRound.KilledPlayers.Contains(args.Player.UserId))
+                            SCProphunt.Instance.PropHuntRound.KilledPlayers.Add(args.Player.UserId);
+                        string missMsg = Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_cant_find, args.Player);
+                        SCProphunt.Instance.PropHuntRound.KillFeed[missMsg] = CurrentTime;
+                        args.Player.Kill(missMsg);
                     }
                 }
             }
@@ -216,6 +258,15 @@ namespace SCProphunt.handlers
                 // Remove any props
                 if (SCProphunt.Instance.PropDictionary.TryGetValue(args.Player.UserId, out PropItemComponent _foundProp))
                 {
+                    if (_foundProp.isFreeCam)
+                    {
+                        args.Player.IsNoclipEnabled = false;
+                        args.Player.IsNoclipPermitted = false;
+                    }
+                    if (args.Player.Role is Exiled.API.Features.Roles.FpcRole fpcRole)
+                    {
+                        fpcRole.IsInvisible = false;
+                    }
                     SCProphunt.Instance.PropDictionary.Remove(args.Player.UserId);
                     NetworkServer.Destroy(_foundProp.item.gameObject);
                 }
@@ -252,18 +303,6 @@ namespace SCProphunt.handlers
                                 SCProphunt.Instance.PropHuntRound.MapChoice[args.Player.UserId] = ZoneType.LightContainment;
                             }
                         }
-                        if (args.Item.Type == ItemType.KeycardGuard)
-                        {
-                            // Heavy Containment
-                            if (!SCProphunt.Instance.PropHuntRound.MapChoice.Keys.Contains(args.Player.UserId))
-                            {
-                                SCProphunt.Instance.PropHuntRound.MapChoice.Add(args.Player.UserId, ZoneType.HeavyContainment);
-                            }
-                            else
-                            {
-                                SCProphunt.Instance.PropHuntRound.MapChoice[args.Player.UserId] = ZoneType.HeavyContainment;
-                            }
-                        }
                         if (args.Item.Type == ItemType.KeycardResearchCoordinator)
                         {
                             // Entrance Zone
@@ -293,11 +332,19 @@ namespace SCProphunt.handlers
                                 // PROPS CANNOT HOLD ITEMS
                                 args.IsAllowed = false;
 
-                                // Taunt - PROP ONLY
-                                if (args.Item.Type == ItemType.GrenadeFlash)
+                                // Props can only use skills after Hunters are released
+                                if (SCProphunt.Instance.PropHuntRound.HuntersReleased)
                                 {
-                                    long CurrentTime = (long)DateTime.UtcNow.Subtract(new DateTime(1970, 1, 1)).TotalMilliseconds;
-                                    Props.Taunt(args.Player);
+                                    // Taunt - PROP ONLY
+                                    if (args.Item.Type == ItemType.GrenadeFlash)
+                                    {
+                                        Props.Taunt(args.Player);
+                                    }
+                                    // Free Cam - PROP ONLY
+                                    else if (args.Item.Type == ItemType.GrenadeHE)
+                                    {
+                                        Props.ToggleFreeCam(args.Player);
+                                    }
                                 }
                             }
                             if (playerTeam == "hunter")
@@ -333,6 +380,98 @@ namespace SCProphunt.handlers
                 if (SCProphunt.Instance.PropHuntRound.PropHuntTeam[args.Player.UserId] == "prop")
                 {
                     args.IsAllowed = false;
+                }
+            }
+        }
+
+        // Ghost player is invincible during Free Cam (damage only comes from hits on the locked prop)
+        public void Hurting(HurtingEventArgs args)
+        {
+            if (IsInFreeCam(args.Player))
+            {
+                args.IsAllowed = false;
+            }
+        }
+
+        // Ghost player cannot interact with doors, elevators, or lockers during Free Cam
+        public void InteractingDoor(InteractingDoorEventArgs args)
+        {
+            if (IsInFreeCam(args.Player))
+            {
+                args.CanInteract = false;
+                args.IsAllowed = false;
+                return;
+            }
+
+            if (SCProphunt.Instance.PropHuntRound != null
+                && !SCProphunt.Instance.PropHuntRound.StillInLobby
+                && !SCProphunt.Instance.PropHuntRound.HuntersReleased
+                && args.Player != null
+                && args.Player.UserId != null
+                && SCProphunt.Instance.PropHuntRound.PropHuntTeam.TryGetValue(args.Player.UserId, out string team)
+                && team == "hunter")
+            {
+                args.CanInteract = false;
+                args.IsAllowed = false;
+            }
+        }
+
+        public void InteractingElevator(InteractingElevatorEventArgs args)
+        {
+            if (IsInFreeCam(args.Player))
+            {
+                args.IsAllowed = false;
+            }
+        }
+
+        public void InteractingLocker(InteractingLockerEventArgs args)
+        {
+            if (IsInFreeCam(args.Player))
+            {
+                args.IsAllowed = false;
+            }
+        }
+
+        // Allow HE grenades to damage locked props while their owner is in Free Cam
+        public void ExplodingGrenade(ExplodingGrenadeEventArgs args)
+        {
+            if (SCProphunt.Instance.PropHuntRound == null) return;
+            if (args.ExplosionType != ExplosionType.Grenade) return;
+
+            const float maxRadius = 7f;
+            long currentTime = (long)DateTime.UtcNow.Subtract(new DateTime(1970, 1, 1)).TotalMilliseconds;
+
+            foreach (PropItemComponent propItem in SCProphunt.Instance.PropDictionary.Values.ToList())
+            {
+                if (propItem == null || !propItem.isFreeCam || propItem.item == null) continue;
+
+                float dist = Vector3.Distance(args.Position, propItem.lockedPropPos);
+                if (dist > maxRadius) continue;
+
+                Player hitPlayer = Player.Get(propItem.ownerUserId);
+                if (hitPlayer == null || hitPlayer.IsGodModeEnabled) continue;
+
+                float damage = Mathf.Lerp(150f, 15f, dist / maxRadius);
+                args.Player?.ShowHitMarker(1f);
+                hitPlayer.Health -= damage;
+
+                if (hitPlayer.Health < 1f)
+                {
+                    propItem.isFreeCam = false;
+                    hitPlayer.IsNoclipEnabled = false;
+                    hitPlayer.IsNoclipPermitted = false;
+                    if (hitPlayer.Role is Exiled.API.Features.Roles.FpcRole hitFpcRole)
+                        hitFpcRole.IsInvisible = false;
+                    SCProphunt.Instance.PropHuntRound.KilledPlayers.Add(hitPlayer.UserId);
+                    if (args.Player != null)
+                    {
+                        args.Player.Health += SCProphunt.Instance.Config.PropKillHP;
+                    }
+                    string killMessage = args.Player != null
+                        ? Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_found_player, hitPlayer, args.Player)
+                        : Game.ProcessTranslationKillfeed(SCProphunt.Instance.Config.PluginTranslations.killfeed_death, hitPlayer);
+                    SCProphunt.Instance.PropHuntRound.KillFeed.Add(killMessage, currentTime);
+                    hitPlayer.Kill(killMessage);
                 }
             }
         }

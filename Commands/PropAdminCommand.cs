@@ -27,7 +27,6 @@ namespace SCProphunt.Commands
             //    return true;
             //}
 
-            var player = Player.Get(((PlayerCommandSender)sender).ReferenceHub);
             if (!sender.CheckPermission("SCProphunt.admin") && !sender.CheckPermission("ev.prophunt"))
             {
                 response = "You do not have access to the Commands for SCProphunt Admin Command Base";
@@ -115,9 +114,6 @@ namespace SCProphunt.Commands
                 response = "Invalid Subcommand.";
                 return false;
             }
-
-            response = "Something is very wrong. Let me know if you somehow get this result.";
-            return false;
         }
     }
 }
