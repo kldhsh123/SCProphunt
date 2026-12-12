@@ -1,4 +1,4 @@
-[![Github All Releases](https://img.shields.io/github/downloads/kldhsh123/SCProphunt/total.svg)](https://github.com/kldhsh123/SCProphunt/releases) [![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://github.com/kldhsh123/SCProphunt/graphs/commit-activity) [![GitHub license](https://img.shields.io/github/license/Naereen/StrapDown.js.svg)](https://github.com/kldhsh123/SCProphunt/blob/main/LICENSE)
+[![Github All Releases](https://img.shields.io/github/downloads/kldhsh123/SCProphunt/total.svg)](https://github.com/kldhsh123/SCProphunt/releases) [![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://github.com/kldhsh123/SCProphunt/graphs/commit-activity) [![GitHub license](https://img.shields.io/github/license/kldhsh123/SCProphunt.svg)](https://github.com/kldhsh123/SCProphunt/blob/main/LICENSE)
 <a href="https://github.com/kldhsh123/SCProphunt/releases"><img src="https://img.shields.io/github/v/release/kldhsh123/SCProphunt?include_prereleases&label=Release" alt="Releases"></a>
 <a href="https://discord.gg/PyUkWTg"><img src="https://img.shields.io/discord/656673194693885975?color=%23aa0000&label=EXILED" alt="Support"></a>
 
@@ -67,3 +67,8 @@ REMOTE ADMIN:
 
 ## Translations
 Translations for now are located in the Plugin Config. You can use these placeholder variables to represent game data
+
+## License
+This repository is a derivative work based on [creepycats/SCProphunt](https://github.com/creepycats/SCProphunt), originally licensed under the **MIT License** (preserved in [LICENSE-MIT](LICENSE-MIT)).
+
+All modifications, additions, and the combined derivative work distributed from this repository are licensed under the **Apache License 2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
